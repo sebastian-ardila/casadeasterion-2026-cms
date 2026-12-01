@@ -10,6 +10,7 @@ interface Props {
   // Longer description shown beneath the label (in addition to / instead of hint).
   description?: string;
   rows?: number;
+  inputmode?: "text" | "numeric" | "decimal" | "email" | "tel" | "url" | "search" | "none";
 }
 const {
   label,
@@ -21,6 +22,7 @@ const {
   hint,
   description,
   rows,
+  inputmode,
 } = Astro.props;
 ---
 
@@ -47,6 +49,7 @@ const {
       value={value ?? ""}
       required={required}
       placeholder={placeholder}
+      inputmode={inputmode}
     />
   )}
   {description && (

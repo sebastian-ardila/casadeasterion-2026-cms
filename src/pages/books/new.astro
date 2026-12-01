@@ -14,6 +14,7 @@ import { requirePermission } from "~/lib/auth";
 import { getSupabaseServerClient } from "~/lib/supabase-server";
 import { num, str, strReq, tags as parseTags, jsonStringArray, slugify } from "~/lib/forms";
 import { friendlyError } from "~/lib/errors";
+import { priceFromForm } from "~/lib/price";
 import { normalizeISBN, isValidISBN } from "~/lib/isbn";
 import { parseAuthorIds, syncBookRole } from "~/lib/multi-author";
 
@@ -51,7 +52,7 @@ if (Astro.request.method === "POST") {
         isbn,
         pages: num(fd, "pages"),
         format: str(fd, "format"),
-        price_amount: num(fd, "price_amount"),
+        price_amount: priceFromForm(fd, "price_amount"),
         price_currency: str(fd, "price_currency") ?? "COP",
         keywords: parseTags(fd, "keywords"),
         canonical_url: str(fd, "canonical_url"),
@@ -228,7 +229,7 @@ const statusOptions = [
         <Field label="Publicado" name="publication_date" type="date" description="Fecha de impresión." />
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Field label="Precio" name="price_amount" type="number" description="Precio sugerido." />
+        <Field label="Precio" name="price_amount" inputmode="numeric" placeholder="50.000" description="Precio sugerido en pesos, sin centavos. Puedes escribir 50000 o 50.000." />
         <div class="cell-stack">
           <span class="label">Moneda</span>
           <Dropdown name="price_currency" value="COP" options={currencyOptions} />
