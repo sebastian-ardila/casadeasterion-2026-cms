@@ -41,6 +41,7 @@ const allItems: Array<{ href: string; label: string; icon: string; resource?: Re
   { href: "/orders",      label: "Pedidos",      icon: "lucide:shopping-bag",    resource: "orders",       countKey: "orders" },
   { href: "/subscribers", label: "Suscriptores", icon: "lucide:mail",            resource: "subscribers",  countKey: "subscribers" },
   { href: "/admins",      label: "Usuarios",     icon: "lucide:users-round",     managerOnly: true,      countKey: "admins" },
+  { href: "/connections", label: "Conexiones",   icon: "lucide:plug",            ownerOnly: true },
 ];
 
 const isManager = user?.role === "owner" || user?.role === "admin";

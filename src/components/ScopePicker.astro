@@ -1,0 +1,31 @@
+---
+import { SCOPES } from "~/lib/connections";
+interface Props { selected: readonly string[]; idPrefix: string }
+const { selected, idPrefix } = Astro.props;
+---
+
+<fieldset data-scope-picker>
+  <legend class="label">Permisos</legend>
+  <div class="border border-stone-200 divide-y divide-stone-100">
+    {SCOPES.map((s) => (
+      <label for={`${idPrefix}-${s.value}`} class="flex items-start gap-3 px-4 py-3 cursor-pointer hover:bg-stone-50">
+        <input
+          type="checkbox"
+          id={`${idPrefix}-${s.value}`}
+          name="scopes"
+          value={s.value}
+          checked={selected.includes(s.value)}
+          data-needs={s.needs?.join(" ")}
+          class="mt-0.5 w-4 h-4 accent-stone-900 shrink-0"
+        />
+        <span class="min-w-0">
+          <span class="block text-sm text-stone-900">
+            {s.label}
+            {s.sensitive && <span class="ml-1.5 text-[10px] uppercase tracking-[0.12em] px-1.5 py-0.5 bg-amber-100 text-amber-900">Sensible</span>}
+          </span>
+          <span class="block text-xs text-stone-500 mt-0.5">{s.hint}</span>
+        </span>
+      </label>
+    ))}
+  </div>
+</fieldset>

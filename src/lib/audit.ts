@@ -32,6 +32,7 @@ const NOUN: Record<string, string> = {
   site: "la configuración del sitio",
   orders: "el pedido",
   subscribers: "el suscriptor",
+  connections: "la conexión",
 };
 
 // Ícono lucide por recurso del audit_log.
@@ -46,6 +47,7 @@ const ICON: Record<string, string> = {
   orders: "lucide:shopping-bag",
   subscribers: "lucide:mail",
   admins: "lucide:shield",
+  connections: "lucide:plug",
 };
 const FALLBACK_ICON = "lucide:activity";
 

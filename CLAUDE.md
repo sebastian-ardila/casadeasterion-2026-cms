@@ -118,3 +118,4 @@ Sign in with `sebas.dila@gmail.com` (or any email already in `admin_emails`).
 - **Saving site_configuration via the `/site` page**: uses a single `upsert` with array of rows so only ONE rebuild fires. Never split into multiple individual upserts — that wastes Amplify build minutes.
 - **Creating drafts doesn't trigger rebuild** (correctly). Only published content changes affect the public site. See sister repo `0012_smarter_rebuild_triggers.sql`.
 - **Astro page form actions**: forms POST to the same route. Handler runs in the page frontmatter. Don't extract to API routes — keeps things colocated.
+- **`/connections` (MCP keys, owner only)**: the new key is rendered in the POST response and nowhere else — don't redirect after creating or rotating, and don't log the form. Permissions live in the sister repo (schema `mcp`, migration 0050); `src/lib/connections.ts` only holds their labels.

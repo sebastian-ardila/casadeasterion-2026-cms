@@ -1,0 +1,291 @@
+---
+import AppLayout from "~/layouts/AppLayout.astro";
+import Field from "~/components/Field.astro";
+import ScopePicker from "~/components/ScopePicker.astro";
+import { requireOwner } from "~/lib/auth";
+import { getSupabaseServerClient } from "~/lib/supabase-server";
+import { strReq } from "~/lib/forms";
+import { friendlyError } from "~/lib/errors";
+import { formatAgo } from "~/lib/relative-time";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@db/database.types";
+import { connectionError, DEFAULT_SCOPES, isSameOrigin, OUTCOME_LABEL, readScopes, scopeLabel } from "~/lib/connections";
+
+const guard = await requireOwner(Astro);
+if (guard instanceof Response) return guard;
+
+// La página puede llevar una clave recién creada.
+Astro.response.headers.set("cache-control", "no-store");
+
+// El tipo que devuelve @supabase/ssr no reconoce las funciones de la base.
+const supabase = getSupabaseServerClient(Astro.request, Astro.cookies) as unknown as SupabaseClient<Database>;
+const mcpUrl = `${import.meta.env.PUBLIC_SUPABASE_URL}/functions/v1/mcp`;
+
+let formError: string | null = null;
+// La clave solo existe en la respuesta a este envío: no va en la URL, ni en
+// una cookie, ni en los registros. Por eso aquí no se redirige.
+let issued: { key: string; name: string; note: string } | null = null;
+
+if (Astro.request.method === "POST") {
+  if (!isSameOrigin(Astro.request, import.meta.env.PUBLIC_CMS_URL)) {
+    return new Response("Origen no permitido.", { status: 403 });
+  }
+  const done = (msg: string, action = "updated") =>
+    Astro.redirect(`/connections?saved=1&action=${action}&msg=${encodeURIComponent(msg)}`);
+  try {
+    const fd = await Astro.request.formData();
+    const action = strReq(fd, "_action");
+
+    if (action === "create") {
+      const name = String(fd.get("name") ?? "").trim();
+      const { data, error } = await supabase.rpc("mcp_create_connection", { p_name: name, p_scopes: readScopes(fd) });
+      if (error) throw error;
+      issued = { key: (data as { key: string }).key, name, note: "Úsala en la aplicación que quieres conectar." };
+    } else if (action === "update") {
+      const { error } = await supabase.rpc("mcp_update_connection", {
+        p_id: strReq(fd, "id"),
+        p_name: String(fd.get("name") ?? "").trim(),
+        p_scopes: readScopes(fd),
+      });
+      if (error) throw error;
+      return done("Conexión actualizada.");
+    } else if (action === "rotate") {
+      const cutNow = fd.get("cut_now") === "on";
+      const { data, error } = await supabase.rpc("mcp_rotate_connection", { p_id: strReq(fd, "id"), p_cut_now: cutNow });
+      if (error) throw error;
+      issued = {
+        key: (data as { key: string }).key,
+        name: strReq(fd, "name"),
+        note: cutNow ? "La clave anterior ya no funciona." : "La clave anterior funciona 24 horas más.",
+      };
+    } else if (action === "revoke") {
+      const { error } = await supabase.rpc("mcp_revoke_connection", { p_id: strReq(fd, "id") });
+      if (error) throw error;
+      return done("Conexión revocada.", "deleted");
+    } else {
+      throw new Error("acción desconocida");
+    }
+  } catch (err) {
+    formError = connectionError(err) ?? friendlyError(err);
+  }
+}
+
+const { data: rows, error: listError } = await supabase.rpc("mcp_list_connections");
+const connections = rows ?? [];
+const active = connections.filter((c) => !c.revoked_at);
+const revoked = connections.filter((c) => c.revoked_at);
+
+const viewId = Astro.url.searchParams.get("actividad");
+const viewed = connections.find((c) => c.id === viewId) ?? null;
+const { data: callRows, error: callsError } = viewed
+  ? await supabase.rpc("mcp_list_calls", { p_id: viewed.id, p_limit: 50 })
+  : { data: null, error: null };
+const calls = callRows ?? [];
+
+const graceActive = (iso: string | null) => !!iso && new Date(iso).getTime() > Date.now();
+---
+
+<AppLayout title="Conexiones">
+  <h1 class="font-serif text-3xl md:text-4xl mb-2">Conexiones</h1>
+  <p class="text-stone-500 mb-8 max-w-2xl">
+    Conecta Muginn, Claude u otra aplicación compatible con MCP a los datos de la editorial.
+    Cada conexión tiene su propia clave y solo puede hacer lo que marques aquí.
+  </p>
+
+  {formError && (
+    <p role="alert" class="bg-red-50 border border-red-200 text-red-900 text-sm p-3 mb-6 max-w-3xl">{formError}</p>
+  )}
+
+  {issued && (
+    <section class="card max-w-3xl mb-8 border-stone-900" data-issued>
+      <h2 class="card-section-title">Clave de «{issued.name}»</h2>
+      <p class="card-section-desc">Cópiala ahora: no se volverá a mostrar. {issued.note}</p>
+      <div class="space-y-4">
+        {[{ id: "mcp-key", label: "Clave", value: issued.key }, { id: "mcp-url", label: "Dirección del servidor", value: mcpUrl }].map((f) => (
+          <div>
+            <label class="label" for={f.id}>{f.label}</label>
+            <div class="flex gap-2">
+              <input id={f.id} class="input font-mono" readonly value={f.value} autocomplete="off" spellcheck="false" />
+              <button type="button" class="btn shrink-0" data-copy={f.id}>Copiar</button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <ul class="text-sm text-stone-600 mt-5 space-y-1.5 list-disc pl-5">
+        <li><strong>Muginn:</strong> agrega un servidor MCP privado con la dirección y la clave.</li>
+        <li><strong>Claude:</strong> agrega un conector personalizado con la dirección, elige «API key» y envíala como «Authorization: Bearer».</li>
+        <li><strong>Otra aplicación:</strong> envía la cabecera <code class="text-xs">Authorization: Bearer</code> seguida de la clave.</li>
+      </ul>
+    </section>
+  )}
+
+  {listError ? (
+    <p role="alert" class="bg-red-50 border border-red-200 text-red-900 text-sm p-3 max-w-3xl">
+      No se pudieron cargar las conexiones. Recarga la página en un momento.
+    </p>
+  ) : (
+    <Fragment>
+      <details class="card max-w-3xl mb-8" open={active.length === 0 && !issued}>
+        <summary class="cursor-pointer font-serif text-xl">Nueva conexión</summary>
+        <form method="POST" action="/connections" class="mt-5 space-y-5">
+          <input type="hidden" name="_action" value="create" />
+          <Field label="Nombre" name="name" required placeholder="Muginn, Claude de Ana…" />
+          <ScopePicker selected={DEFAULT_SCOPES} idPrefix="new" />
+          <button type="submit" class="btn-primary">Crear y ver la clave</button>
+        </form>
+      </details>
+
+      <section class="max-w-3xl mb-10">
+        <h2 class="font-serif text-2xl mb-4">Activas</h2>
+        {active.length === 0 && <p class="text-sm text-stone-500">Todavía no hay conexiones.</p>}
+        <div class="space-y-4">
+          {active.map((c) => (
+            <article class="card">
+              <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <h3 class="font-medium text-stone-900 break-words min-w-0">{c.name}</h3>
+                <span class="text-xs text-stone-500 font-mono">cda_…{c.key_hint}</span>
+              </div>
+              <p class="text-xs text-stone-500 mt-1">
+                {c.last_used_at ? `Último uso ${formatAgo(c.last_used_at)}` : "Sin usar todavía"}
+                {" · "}{c.calls_30d} {c.calls_30d === 1 ? "consulta" : "consultas"} en 30 días
+                {" · "}<a class="underline hover:text-stone-900" href={`/connections?actividad=${c.id}#actividad`}>Ver actividad</a>
+              </p>
+              {graceActive(c.prev_key_expires_at) && (
+                <p class="text-xs text-amber-800 mt-1">La clave anterior también funciona hasta 24 horas después del cambio.</p>
+              )}
+              <ul class="flex flex-wrap gap-1.5 mt-3">
+                {c.scopes.map((s) => <li class="text-xs bg-stone-100 text-stone-700 px-2 py-1">{scopeLabel(s)}</li>)}
+              </ul>
+
+              <div class="mt-4 pt-4 border-t border-stone-100 space-y-3">
+                <details>
+                  <summary class="cursor-pointer text-sm text-stone-700 hover:text-stone-900">Editar nombre y permisos</summary>
+                  <form method="POST" action="/connections" class="mt-4 space-y-5">
+                    <input type="hidden" name="_action" value="update" />
+                    <input type="hidden" name="id" value={c.id} />
+                    <div>
+                      <label class="label" for={`name-${c.id}`}>Nombre</label>
+                      <input id={`name-${c.id}`} class="input" name="name" value={c.name} maxlength="60" required />
+                    </div>
+                    <ScopePicker selected={c.scopes} idPrefix={c.id} />
+                    <button type="submit" class="btn-primary">Guardar</button>
+                  </form>
+                </details>
+                <details>
+                  <summary class="cursor-pointer text-sm text-stone-700 hover:text-stone-900">Cambiar la clave</summary>
+                  <form method="POST" action="/connections" class="mt-4 space-y-4">
+                    <input type="hidden" name="_action" value="rotate" />
+                    <input type="hidden" name="id" value={c.id} />
+                    <input type="hidden" name="name" value={c.name} />
+                    <p class="text-sm text-stone-600">La clave actual seguirá funcionando 24 horas para que alcances a cambiarla.</p>
+                    <label class="flex items-start gap-3 text-sm text-stone-800 cursor-pointer">
+                      <input type="checkbox" name="cut_now" class="mt-0.5 w-4 h-4 accent-stone-900" />
+                      Cortar la clave actual de inmediato, porque pudo filtrarse
+                    </label>
+                    <button type="submit" class="btn">Crear una clave nueva</button>
+                  </form>
+                </details>
+                <form
+                  method="POST"
+                  action="/connections"
+                  data-cas-confirm="La aplicación deja de tener acceso de inmediato. Para reconectarla tendrás que crear otra conexión."
+                  data-cas-confirm-title="¿Revocar esta conexión?"
+                  data-cas-confirm-subtitle={c.name}
+                  data-cas-confirm-label="Revocar"
+                >
+                  <input type="hidden" name="_action" value="revoke" />
+                  <input type="hidden" name="id" value={c.id} />
+                  <button type="submit" class="btn-danger">Revocar</button>
+                </form>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {viewed && (
+        <section class="card max-w-3xl mb-10" id="actividad">
+          <h2 class="card-section-title">Actividad de «{viewed.name}»</h2>
+          <p class="card-section-desc">Últimas 50 consultas. No se guarda qué se buscó ni datos de clientes.</p>
+          {callsError ? (
+            <p class="text-sm text-red-800">No se pudo cargar la actividad.</p>
+          ) : calls.length === 0 ? (
+            <p class="text-sm text-stone-500">Sin actividad en los últimos 90 días.</p>
+          ) : (
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm">
+                <thead>
+                  <tr class="text-left text-xs text-stone-500 border-b border-stone-200">
+                    <th class="py-2 pr-4 font-medium">Herramienta</th>
+                    <th class="py-2 pr-4 font-medium">Resultado</th>
+                    <th class="py-2 font-medium">Cuándo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {calls.map((k) => (
+                    <tr class="border-b border-stone-100">
+                      <td class="py-2 pr-4 font-mono text-xs">{k.tool}</td>
+                      <td class="py-2 pr-4">{OUTCOME_LABEL[k.outcome] ?? k.outcome}{k.detail && <span class="text-stone-500"> · {k.detail}</span>}</td>
+                      <td class="py-2 text-stone-500 whitespace-nowrap">{formatAgo(k.created_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {revoked.length > 0 && (
+        <details class="max-w-3xl">
+          <summary class="cursor-pointer text-sm text-stone-600">Revocadas ({revoked.length})</summary>
+          <ul class="mt-3 border border-stone-200 bg-white divide-y divide-stone-100">
+            {revoked.map((c) => (
+              <li class="px-4 py-3 text-sm flex flex-wrap justify-between gap-2">
+                <span class="min-w-0 break-words">{c.name}</span>
+                <span class="text-xs text-stone-500">
+                  Revocada {formatAgo(c.revoked_at)} · <a class="underline hover:text-stone-900" href={`/connections?actividad=${c.id}#actividad`}>Ver actividad</a>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </Fragment>
+  )}
+</AppLayout>
+
+<script>
+  // Delegado en document: sobrevive a las transiciones de ClientRouter.
+  document.addEventListener("click", async (e) => {
+    const btn = e.target instanceof Element ? e.target.closest<HTMLButtonElement>("[data-copy]") : null;
+    if (!btn) return;
+    const input = document.getElementById(btn.dataset.copy ?? "");
+    if (!(input instanceof HTMLInputElement)) return;
+    try {
+      await navigator.clipboard.writeText(input.value);
+      btn.textContent = "Copiado";
+    } catch {
+      input.select();
+      btn.textContent = "Usa Cmd/Ctrl + C";
+    }
+    setTimeout(() => { btn.textContent = "Copiar"; }, 2500);
+  });
+
+  // Al marcar un permiso se marca el que necesita; al quitarlo, se quitan los
+  // que dependían de él.
+  document.addEventListener("change", (e) => {
+    const box = e.target;
+    if (!(box instanceof HTMLInputElement) || box.name !== "scopes") return;
+    const picker = box.closest("[data-scope-picker]");
+    if (!picker) return;
+    const all = [...picker.querySelectorAll<HTMLInputElement>('input[name="scopes"]')];
+    const needs = (b: HTMLInputElement) => (b.dataset.needs ?? "").split(" ").filter(Boolean);
+    const met = (b: HTMLInputElement) => !needs(b).length || all.some((x) => x.checked && needs(b).includes(x.value));
+    if (box.checked && !met(box)) {
+      const parent = all.find((x) => x.value === needs(box)[0]);
+      if (parent) parent.checked = true;
+    }
+    for (const b of all) if (b.checked && !met(b)) b.checked = false;
+  });
+</script>

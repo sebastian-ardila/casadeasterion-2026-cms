@@ -23,6 +23,12 @@ describe("describeAuditEntry", () => {
     expect(r.text).toBe("Eliminó la categoría «Poesía»");
   });
 
+  it("conexión MCP revocada", () => {
+    const r = describeAuditEntry({ ...base, action: "delete", resource: "connections", record_label: "Muginn", details: null });
+    expect(r.text).toBe("Eliminó la conexión «Muginn»");
+    expect(r.icon).toBe("lucide:plug");
+  });
+
   it("etiqueta vacía cae a genérico", () => {
     const r = describeAuditEntry({ ...base, action: "update", resource: "site", record_label: null, details: null });
     expect(r.text).toBe("Editó la configuración del sitio");
