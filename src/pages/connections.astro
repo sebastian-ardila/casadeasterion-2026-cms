@@ -180,7 +180,7 @@ const graceActive = (iso: string | null) => !!iso && new Date(iso).getTime() > D
                     <p class="text-sm text-stone-600">La clave actual seguirá funcionando 24 horas para que alcances a cambiarla.</p>
                     <label class="flex items-start gap-3 text-sm text-stone-800 cursor-pointer">
                       <input type="checkbox" name="cut_now" class="mt-0.5 w-4 h-4 accent-stone-900" />
-                      Cortar la clave actual de inmediato, porque pudo filtrarse
+                      Cortar la clave actual de inmediato (y la anterior, si sigue activa), porque pudo filtrarse
                     </label>
                     <button type="submit" class="btn">Crear una clave nueva</button>
                   </form>

@@ -64,6 +64,7 @@ const ERRORS: Record<string, string> = {
   invalid_name: "Escribe un nombre de hasta 60 caracteres.",
   invalid_scopes: "Revisa los permisos: marca al menos uno, y los que cada uno requiere.",
   too_many_connections: "Hay 20 conexiones activas, el máximo. Revoca una que ya no uses.",
+  rotation_pending: "La clave ya se cambió en las últimas 24 horas y la anterior sigue activa. Para cambiarla otra vez, marca «Cortar la clave actual de inmediato».",
   not_found: "Esa conexión ya no existe o está revocada.",
 };
 
